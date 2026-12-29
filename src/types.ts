@@ -20,3 +20,18 @@ export interface Content {
   disclaimer: string;
 }
 export type Scores = Record<string, { first: number; second: number }>;
+export interface ChatMsg { role: "user" | "assistant"; text: string }
+export interface Profile {
+  userId: string;
+  consent: boolean;
+  userMsgCount: number;
+  data: { summary?: string; traits?: string[]; interests?: string[]; tone?: string; emotions?: string; decisions?: string };
+}
+export interface ChatStore {
+  getProfile(userId: string): Promise<Profile | undefined>;
+  saveProfile(p: Profile): Promise<void>;
+  addMessage(userId: string, role: "user" | "assistant", text: string): Promise<void>;
+  recentMessages(userId: string, limit: number): Promise<ChatMsg[]>;
+  /** 대화·프로필 전부 삭제 */
+  wipe(userId: string): Promise<void>;
+}

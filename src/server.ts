@@ -13,7 +13,9 @@ export function toKakao(r: { text: string; quickReplies: unknown[] }) {
     },
   };
 }
-export function createApp(store: Store, timeoutMs: number = TIMEOUT_MS): http.Server {
+export type Handler = (userId: string, utterance: string) => Promise<{ text: string; quickReplies: unknown[] }>;
+export function createApp(store: Store, timeoutMs: number = TIMEOUT_MS, handler?: Handler): http.Server {
+  const handle: Handler = handler ?? ((u, t) => handleMessage(store, u, t));
   const send = (res: http.ServerResponse, status: number, body: unknown) => {
     if (res.writableEnded) return;
     res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
@@ -41,7 +43,7 @@ export function createApp(store: Store, timeoutMs: number = TIMEOUT_MS): http.Se
       if (typeof utterance !== "string") return send(res, 200, say("메시지를 입력해 주세요."));
       if (utterance.length > MAX_UTTERANCE) return send(res, 200, say("입력이 너무 길어요(5000자 이하). 짧게 다시 보내 주세요."));
       const timer = setTimeout(() => send(res, 200, say("응답이 지연되고 있어요. 잠시 후 다시 시도해 주세요.")), timeoutMs);
-      try { send(res, 200, toKakao(await handleMessage(store, userId, utterance))); }
+      try { send(res, 200, toKakao(await handle(userId, utterance))); }
       catch { send(res, 200, say("일시적인 오류가 있어요. 다시 시도해 주세요.")); }
       finally { clearTimeout(timer); }
     });
