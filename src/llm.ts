@@ -39,3 +39,40 @@ export function geminiLlm(apiKey: string, model: string): Llm {
       .join("").trim();
   };
 }
+/** 실패 원인을 종류로만 나타낸다 (대화 내용·키는 담지 않음) */
+export function errorKind(e: unknown): string {
+  if (e instanceof QuotaError) return e.daily ? "quota_day" : "quota_minute";
+  const err = e as Error | undefined;
+  if (err?.name === "TimeoutError") return "timeout";
+  return err?.message.match(/^llm (\d+)$/)?.[1] ?? (err?.message === "empty" ? "empty" : "network");
+}
+/** 호출 결과를 세고 로그로 남기며, 일시적인 오류(5xx·시간 초과·연결 실패·빈 답)는 한 번만 다시 시도한다. */
+export function withStats(llm: Llm, retryDelayMs = 400) {
+  const stats = { ok: 0, lastMs: 0, maxMs: 0, errors: {} as Record<string, number> };
+  const once: Llm = async (...args) => {
+    const start = Date.now();
+    try {
+      const text = await llm(...args);
+      if (!text) throw new Error("empty");
+      stats.ok += 1;
+      return text;
+    } catch (e) {
+      const kind = errorKind(e);
+      stats.errors[kind] = (stats.errors[kind] ?? 0) + 1;
+      console.error(`llm 실패: ${kind} (${Date.now() - start}ms)`);
+      throw e;
+    } finally {
+      stats.lastMs = Date.now() - start;
+      stats.maxMs = Math.max(stats.maxMs, stats.lastMs);
+    }
+  };
+  const wrapped: Llm = async (...args) => {
+    try { return await once(...args); }
+    catch (e) {
+      if (!/^(5\d\d|timeout|network|empty)$/.test(errorKind(e))) throw e;
+      await new Promise((r) => setTimeout(r, retryDelayMs));
+      return once(...args);
+    }
+  };
+  return { llm: wrapped, stats };
+}

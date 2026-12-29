@@ -14,7 +14,7 @@ export function toKakao(r: { text: string; quickReplies: unknown[] }) {
   };
 }
 export type Handler = (userId: string, utterance: string) => Promise<{ text: string; quickReplies: unknown[] }>;
-export function createApp(store: Store, timeoutMs: number = TIMEOUT_MS, handler?: Handler): http.Server {
+export function createApp(store: Store, timeoutMs: number = TIMEOUT_MS, handler?: Handler, status: () => object = () => ({})): http.Server {
   const handle: Handler = handler ?? ((u, t) => handleMessage(store, u, t));
   const send = (res: http.ServerResponse, status: number, body: unknown) => {
     if (res.writableEnded) return;
@@ -23,7 +23,7 @@ export function createApp(store: Store, timeoutMs: number = TIMEOUT_MS, handler?
   };
   const say = (text: string, labels: string[] = ["시작", "도움말"]) => toKakao(reply(text, labels));
   return http.createServer((req, res) => {
-    if (req.method === "GET" && req.url === "/") return send(res, 200, { ok: true });
+    if (req.method === "GET" && req.url === "/") return send(res, 200, { ok: true, ...status() });
     if (req.method !== "POST" || req.url !== "/skill/personality") return send(res, 404, { error: "not found" });
     const chunks: Buffer[] = [];
     let size = 0;

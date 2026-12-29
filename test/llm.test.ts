@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { geminiLlm, QuotaError } from "../src/llm.ts";
+import { geminiLlm, QuotaError, withStats } from "../src/llm.ts";
 
 const opts = { maxTokens: 10, timeoutMs: 1000 };
 test("Gemini 요청 형식과 답변 읽기", async (t) => {
@@ -23,4 +23,14 @@ test("429는 하루 한도와 잠깐 몰림을 구분", async (t) => {
   await assert.rejects(call, (e: unknown) => e instanceof QuotaError && e.daily);
   code = "rate_limit_exceeded";
   await assert.rejects(call, (e: unknown) => e instanceof QuotaError && !e.daily);
+});
+test("일시 오류는 한 번 다시 시도하고, 한도 초과는 다시 시도하지 않는다", async () => {
+  let n = 0;
+  const a = withStats(async () => { if (++n === 1) throw new Error("llm 503"); return "ok"; }, 1);
+  assert.equal(await a.llm("s", [], opts), "ok");
+  assert.deepEqual([a.stats.ok, a.stats.errors], [1, { "503": 1 }]);
+  n = 0;
+  const b = withStats(async () => { n++; throw new QuotaError(true); }, 1);
+  await assert.rejects(() => b.llm("s", [], opts), QuotaError);
+  assert.equal(n, 1);
 });

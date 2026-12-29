@@ -35,6 +35,7 @@ for (const [name, make] of [["Memory", () => new MemoryChatStore()], ["Sqlite", 
     assert.equal((await store.recentMessages("u1", 5)).length, 0);
   });
 }
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 test("LLM 실패 시 안내 문구, 사용자별 격리", async () => {
   const store = new MemoryChatStore();
   const h = createChatHandler(store, async () => { throw new Error("x"); });
@@ -59,4 +60,20 @@ test("무료 한도 초과 안내: 하루 한도와 잠깐 몰림을 구분", as
     await h("a", "18세 이상이고 동의해요");
     assert.match((await h("a", "안녕")).text, re);
   }
+});
+test("늦은 답변: '답변 보기'로 받고, 삭제하면 버린다", async () => {
+  const store = new MemoryChatStore();
+  const h = createChatHandler(store, async () => { await wait(60); return "늦은 답이에요"; }, { llmTimeoutMs: 20 });
+  await h("a", "18세 이상이고 동의해요");
+  const r = await h("a", "안녕");
+  assert.match(r.text, /답변 보기/);
+  assert.equal((await store.recentMessages("a", 5)).length, 1);
+  await wait(80);
+  assert.equal((await h("a", "답변 보기")).text, "늦은 답이에요");
+  assert.equal((await store.recentMessages("a", 5)).length, 2);
+  assert.match((await h("a", "답변 보기")).text, /기다리는 답변은 없/);
+  await h("a", "또 안녕");
+  await h("a", "내 데이터 지워줘");
+  await wait(80);
+  assert.equal((await store.recentMessages("a", 5)).length, 0);
 });
