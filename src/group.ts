@@ -1,5 +1,5 @@
 import http from "node:http";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { GroupMsg, GroupStore } from "./types.ts";
 import { QuotaError, type Llm } from "./llm.ts";
 import { parseKakaoExport, pseudonym, withKeys } from "./group-parse.ts";
@@ -40,7 +40,10 @@ export function buildPrompt(msgs: GroupMsg[], stats: GroupStats): { text: string
   const id = new Map(names.map((n, i) => [n, `P${i + 1}`]));
   const picked = new Set<GroupMsg>();
   for (const n of names) for (const m of msgs.filter((x) => x.sender === n).slice(-40)) picked.add(m);
-  const lines = msgs.filter((m) => picked.has(m)).map((m) => `${id.get(m.sender)}: ${m.text.replace(/\s+/g, " ").slice(0, 120)}`);
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const nameRe = stats.members.map((m) => m.name).filter((n) => n.length >= 2).sort((a, b) => b.length - a.length).map(esc);
+  const scrub = (t: string) => nameRe.length ? t.replace(new RegExp(nameRe.join("|"), "g"), (n) => id.get(n) ?? "[이름]") : t;
+  const lines = msgs.filter((m) => picked.has(m)).map((m) => `${id.get(m.sender)}: ${scrub(m.text.replace(/\s+/g, " ")).slice(0, 120)}`);
   let text = lines.join("\n");
   if (text.length > 9000) text = text.slice(-9000);
   const pairs = stats.pairs.filter((p) => id.has(p.a) && id.has(p.b)).map((p) => `${id.get(p.a)}-${id.get(p.b)} ${p.n}회`).join(", ");
@@ -60,6 +63,7 @@ function parseAi(raw: string, names: string[]) {
     };
   } catch { return undefined; }
 }
+const sameCode = (a: unknown, b: string) => { const x = Buffer.from(String(a ?? "")), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
 export interface GroupOpts { accessCode?: string; maxAnalysesPerDay?: number; cooldownMs?: number }
 type Job = { status: "running" | "error"; error?: string };
 export function createGroupRoutes(store: GroupStore, llm: Llm | undefined, opts: GroupOpts = {}) {
@@ -122,18 +126,18 @@ export function createGroupRoutes(store: GroupStore, llm: Llm | undefined, opts:
     try { b = await readJson(req); } catch (e) { send(res, e instanceof Error && e.message === "big" ? 413 : 400, { error: e instanceof Error && e.message === "big" ? "파일이 너무 커요(6MB 이하). 기간을 나눠 올려 주세요." : "요청을 읽지 못했어요." }); return true; }
     const action = url.slice("/group/api/".length);
     if (action === "upload") {
-      if (opts.accessCode && b.code !== opts.accessCode) { send(res, 403, { error: "접근 코드가 맞지 않아요." }); return true; }
+      if (opts.accessCode && !sameCode(b.code, opts.accessCode)) { send(res, 403, { error: "접근 코드가 맞지 않아요." }); return true; }
       if (b.consentAll !== true || b.age18 !== true) { send(res, 400, { error: "참여자 전원 동의와 만 18세 이상 확인이 필요해요." }); return true; }
       if (typeof b.text !== "string" || !b.text.trim()) { send(res, 400, { error: "대화 파일이 비어 있어요." }); return true; }
       const { msgs, skipped } = parseKakaoExport(b.text);
       if (!msgs.length) { send(res, 400, { error: "카카오톡 대화 내보내기 형식을 찾지 못했어요. 'txt' 파일이 맞는지 확인해 주세요." }); return true; }
       const token = typeof b.token === "string" && /^[0-9a-f]{48}$/.test(b.token) ? b.token : randomBytes(24).toString("hex");
       const gid = hashToken(token);
-      if (b.token === token && !(await store.groupMeta(gid))) { send(res, 404, { error: "이어 올릴 그룹을 찾지 못했어요(삭제됐거나 보관 기간이 지났어요). 새로 올려 주세요." }); return true; }
+      const revived = b.token === token && !(await store.groupMeta(gid)); // 서버가 재시작돼 기록이 사라진 경우 같은 열쇠로 새로 시작
       const out = b.anonymize === true ? msgs.map((m) => ({ ...m, sender: pseudonym(gid, m.sender) })) : msgs;
       const name = String(b.name ?? "").replace(/\s+/g, " ").trim().slice(0, 40) || "우리 단톡방";
       const added = await store.addGroupMessages(gid, name, withKeys(out));
-      send(res, 200, { token, added, duplicates: msgs.length - added, skipped, parsed: msgs.length });
+      send(res, 200, { token, added, duplicates: msgs.length - added, skipped, parsed: msgs.length, revived });
       return true;
     }
     const token = typeof b.token === "string" && /^[0-9a-f]{48}$/.test(b.token) ? b.token : "";
@@ -143,6 +147,7 @@ export function createGroupRoutes(store: GroupStore, llm: Llm | undefined, opts:
     if (action === "delete") { jobs.delete(gid); await store.wipeGroup(gid); send(res, 200, { ok: true }); return true; }
     if (action === "analyze") {
       if (!llm) { send(res, 200, { error: "AI 분석 기능이 꺼져 있어요. 숫자 통계만 볼 수 있어요." }); return true; }
+      if (b.consentGoogle !== true) { send(res, 400, { error: "대화 일부가 Google로 전달되는 것에 동의해야 AI 분석을 할 수 있어요." }); return true; }
       if (jobs.get(gid)?.status === "running") { send(res, 200, { ok: true }); return true; }
       const stats = computeStats(await store.groupMessages(gid));
       if (stats.members.filter((m) => m.count >= MIN_MEMBER_MSGS).length < 2) { send(res, 200, { error: `분석하려면 ${MIN_MEMBER_MSGS}번 이상 말한 사람이 2명 이상 필요해요.` }); return true; }

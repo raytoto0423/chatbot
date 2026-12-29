@@ -88,7 +88,8 @@ for (const [name, mk] of [["Memory", () => new MemoryGroupStore()], ["Sqlite", (
       assert.equal(again.added, 1);
       assert.equal(again.duplicates, 12);
       assert.equal((await call("result", { token: "0".repeat(48) })).status, 404); // 열쇠 없으면 못 봄
-      assert.equal((await call("analyze", { token: up.token })).ok, true);
+      assert.equal((await call("analyze", { token: up.token })).status, 400); // Google 전달 동의 없으면 거절
+      assert.equal((await call("analyze", { token: up.token, consentGoogle: true })).ok, true);
       let r: any;
       for (let i = 0; i < 50; i++) { r = await call("result", { token: up.token }); if (r.ai) break; await new Promise((x) => setTimeout(x, 20)); }
       assert.equal(r.stats.total, 13);
@@ -113,4 +114,16 @@ test("오래된 그룹 자동 삭제", async () => {
   assert.equal(await s.purgeGroups(1000), 0);
   assert.equal(await s.purgeGroups(-1), 1);
   assert.equal((await s.groupMessages("g")).length, 0);
+});
+test("대화 본문 속 참여자 이름도 P번호로 가린다", () => {
+  const msgs = Array.from({ length: 12 }, (_, i) => ({ ts: "2024-03-05 10:" + String(i).padStart(2, "0"), sender: i % 2 ? "민수" : "지은", text: i % 2 ? "지은아 안녕" : "민수야 뭐해" }));
+  const p = buildPrompt(msgs, computeStats(msgs));
+  assert.ok(!p.text.includes("민수") && !p.text.includes("지은"));
+});
+test("서버 기록이 사라진 뒤 같은 열쇠로 이어 올리면 새로 시작", async () => {
+  await withServer(undefined, new MemoryGroupStore(), async (call) => {
+    const token = "ab".repeat(24);
+    const up = await call("upload", { token, text: many, consentAll: true, age18: true });
+    assert.equal(up.status, 200); assert.equal(up.revived, true); assert.equal(up.token, token);
+  });
 });
