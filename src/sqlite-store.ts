@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import type { Choice, ChatMsg, ChatStore, Profile, Session, Store } from "./types.ts";
-export class SqliteStore implements Store, ChatStore {
+import type { Choice, ChatMsg, ChatStore, GroupMsg, GroupStore, Profile, Session, Store } from "./types.ts";
+export class SqliteStore implements Store, ChatStore, GroupStore {
   private db: DatabaseSync;
   constructor(path: string = ":memory:") {
     this.db = new DatabaseSync(path);
@@ -13,6 +13,8 @@ export class SqliteStore implements Store, ChatStore {
     this.db.exec("CREATE TABLE IF NOT EXISTS chat_profile (user_id TEXT PRIMARY KEY, consent INTEGER NOT NULL, user_msg_count INTEGER NOT NULL, data TEXT NOT NULL)");
     this.db.exec("CREATE TABLE IF NOT EXISTS chat_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL)");
     this.db.exec("CREATE INDEX IF NOT EXISTS idx_chat_user ON chat_messages (user_id, id)");
+    this.db.exec("CREATE TABLE IF NOT EXISTS group_meta (gid TEXT PRIMARY KEY, name TEXT NOT NULL, touched INTEGER NOT NULL, result TEXT)");
+    this.db.exec("CREATE TABLE IF NOT EXISTS group_msgs (gid TEXT NOT NULL, k TEXT NOT NULL, ts TEXT NOT NULL, sender TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY (gid, k))");
   }
   private toSession(row: { user_id: string; answers: string; done: number; share_code: string | null } | undefined): Session | undefined {
     if (!row) return undefined;
@@ -54,6 +56,37 @@ export class SqliteStore implements Store, ChatStore {
   async wipe(userId: string): Promise<void> {
     this.db.prepare("DELETE FROM chat_messages WHERE user_id = ?").run(userId);
     this.db.prepare("DELETE FROM chat_profile WHERE user_id = ?").run(userId);
+  }
+  async addGroupMessages(gid: string, name: string, msgs: (GroupMsg & { k: string })[]): Promise<number> {
+    const now = Date.now();
+    this.db.prepare("INSERT INTO group_meta (gid, name, touched) VALUES (?, ?, ?) ON CONFLICT(gid) DO UPDATE SET name = excluded.name, touched = excluded.touched").run(gid, name, now);
+    const ins = this.db.prepare("INSERT OR IGNORE INTO group_msgs (gid, k, ts, sender, text) VALUES (?, ?, ?, ?, ?)");
+    let added = 0;
+    this.db.exec("BEGIN");
+    try {
+      for (const m of msgs) added += Number(ins.run(gid, m.k, m.ts, m.sender, m.text).changes);
+      this.db.exec("COMMIT");
+    } catch (e) { this.db.exec("ROLLBACK"); throw e; }
+    return added;
+  }
+  async groupMessages(gid: string): Promise<GroupMsg[]> {
+    return this.db.prepare("SELECT ts, sender, text FROM group_msgs WHERE gid = ? ORDER BY ts, rowid").all(gid) as unknown as GroupMsg[];
+  }
+  async groupMeta(gid: string) {
+    const r = this.db.prepare("SELECT name, result FROM group_meta WHERE gid = ?").get(gid) as any;
+    return r ? { name: r.name as string, result: (r.result ?? undefined) as string | undefined } : undefined;
+  }
+  async saveGroupResult(gid: string, json: string): Promise<void> {
+    this.db.prepare("UPDATE group_meta SET result = ?, touched = ? WHERE gid = ?").run(json, Date.now(), gid);
+  }
+  async wipeGroup(gid: string): Promise<void> {
+    this.db.prepare("DELETE FROM group_msgs WHERE gid = ?").run(gid);
+    this.db.prepare("DELETE FROM group_meta WHERE gid = ?").run(gid);
+  }
+  async purgeGroups(olderThanMs: number): Promise<number> {
+    const old = this.db.prepare("SELECT gid FROM group_meta WHERE touched < ?").all(Date.now() - olderThanMs) as { gid: string }[];
+    for (const g of old) await this.wipeGroup(g.gid);
+    return old.length;
   }
   close(): void {
     this.db.close();

@@ -35,3 +35,14 @@ export interface ChatStore {
   /** 대화·프로필 전부 삭제 */
   wipe(userId: string): Promise<void>;
 }
+export interface GroupMsg { ts: string; sender: string; text: string }
+export interface GroupStore {
+  /** 새로 들어간 메시지 수 (key가 같으면 중복으로 보고 건너뜀) */
+  addGroupMessages(gid: string, name: string, msgs: (GroupMsg & { k: string })[]): Promise<number>;
+  groupMessages(gid: string): Promise<GroupMsg[]>;
+  groupMeta(gid: string): Promise<{ name: string; result?: string } | undefined>;
+  saveGroupResult(gid: string, json: string): Promise<void>;
+  wipeGroup(gid: string): Promise<void>;
+  /** 마지막 업로드/분석 후 olderThanMs 이상 지난 그룹을 지우고 개수를 돌려줌 */
+  purgeGroups(olderThanMs: number): Promise<number>;
+}
