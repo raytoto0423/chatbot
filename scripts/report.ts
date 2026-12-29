@@ -1,0 +1,17 @@
+import { DatabaseSync } from "node:sqlite";
+const path = process.argv[2] ?? process.env.DB_PATH ?? "data/personality.db";
+const db = new DatabaseSync(path, { readOnly: true });
+const all = (sql: string) => db.prepare(sql).all() as any[];
+const n = (type: string) => all(`SELECT COUNT(*) c FROM events WHERE type='${type}'`)[0].c as number;
+const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) + "%" : "-");
+const users = all("SELECT COUNT(DISTINCT uid) c FROM events")[0].c;
+const start = n("start"), done = n("complete");
+console.log(`사용자 ${users}명 | 시작 ${start} | 완료 ${done} (완료율 ${pct(done, start)}) | 결과 재조회 ${n("result_view")} | 도움말 ${n("help")}`);
+console.log("\n[문항별 이탈: 그만 누른 시점(답한 개수)]");
+for (const r of all("SELECT detail d, COUNT(*) c FROM events WHERE type='quit' GROUP BY d ORDER BY CAST(d AS INTEGER)")) console.log(`  ${r.d}문항 답한 뒤 중단: ${r.c}`);
+console.log("\n[문항별 도달 수]");
+console.log("  " + all("SELECT detail d, COUNT(*) c FROM events WHERE type='answer' GROUP BY d ORDER BY CAST(d AS INTEGER)").map((r) => `Q${r.d}:${r.c}`).join(" "));
+console.log("\n[유형 분포]");
+for (const r of all("SELECT detail d, COUNT(*) c FROM events WHERE type='complete' GROUP BY d ORDER BY c DESC")) console.log(`  ${r.d}: ${r.c}`);
+const up = all("SELECT COUNT(*) c FROM events WHERE type='feedback' AND detail='up'")[0].c, down = all("SELECT COUNT(*) c FROM events WHERE type='feedback' AND detail='down'")[0].c;
+console.log(`\n[결과 만족도] 정확해요 ${up} / 아쉬워요 ${down} (정확도 ${pct(up, up + down)})`);

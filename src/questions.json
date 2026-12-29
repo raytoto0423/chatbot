@@ -1,0 +1,18 @@
+[
+{"id":1,"axis":"EI","text":"주말에 에너지를 얻는 방법은?","a":{"label":"사람들과 만난다","pole":"E"},"b":{"label":"혼자 쉰다","pole":"I"}},
+{"id":2,"axis":"SN","text":"새 일을 배울 때 먼저 보는 것은?","a":{"label":"구체적 방법과 예시","pole":"S"},"b":{"label":"전체 개념과 의미","pole":"N"}},
+{"id":3,"axis":"TF","text":"친구가 고민을 말하면?","a":{"label":"해결책을 찾아 준다","pole":"T"},"b":{"label":"먼저 공감해 준다","pole":"F"}},
+{"id":4,"axis":"JP","text":"여행 계획은?","a":{"label":"일정을 미리 짠다","pole":"J"},"b":{"label":"가서 정한다","pole":"P"}},
+{"id":5,"axis":"EI","text":"처음 보는 모임에서 나는?","a":{"label":"먼저 말을 건다","pole":"E"},"b":{"label":"말 걸어 주길 기다린다","pole":"I"}},
+{"id":6,"axis":"SN","text":"더 끌리는 이야기는?","a":{"label":"실제로 있었던 일","pole":"S"},"b":{"label":"상상 속 가능성","pole":"N"}},
+{"id":7,"axis":"TF","text":"결정할 때 더 중요한 것은?","a":{"label":"논리와 공정함","pole":"T"},"b":{"label":"사람들의 감정","pole":"F"}},
+{"id":8,"axis":"JP","text":"책상 상태는?","a":{"label":"항상 정리돼 있다","pole":"J"},"b":{"label":"필요한 건 어딘가에 있다","pole":"P"}},
+{"id":9,"axis":"EI","text":"통화 vs 문자","a":{"label":"통화가 편하다","pole":"E"},"b":{"label":"문자가 편하다","pole":"I"}},
+{"id":10,"axis":"SN","text":"나는 어떤 사람에 가깝나?","a":{"label":"현실적이다","pole":"S"},"b":{"label":"아이디어가 많다","pole":"N"}},
+{"id":11,"axis":"TF","text":"비판을 받으면?","a":{"label":"맞는지 따져 본다","pole":"T"},"b":{"label":"마음이 먼저 쓰인다","pole":"F"}},
+{"id":12,"axis":"JP","text":"마감이 다가오면?","a":{"label":"미리 끝낸다","pole":"J"},"b":{"label":"막판에 몰아서 한다","pole":"P"}},
+{"id":13,"axis":"EI","text":"발표 후에는?","a":{"label":"사람들과 이야기하며 푼다","pole":"E"},"b":{"label":"조용히 정리한다","pole":"I"}},
+{"id":14,"axis":"SN","text":"설명서를 읽을 때?","a":{"label":"순서대로 따라 한다","pole":"S"},"b":{"label":"대충 보고 직접 해 본다","pole":"N"}},
+{"id":15,"axis":"TF","text":"팀 갈등이 생기면?","a":{"label":"원인을 분석한다","pole":"T"},"b":{"label":"분위기를 먼저 푼다","pole":"F"}},
+{"id":16,"axis":"JP","text":"약속 시간은?","a":{"label":"여유 있게 도착한다","pole":"J"},"b":{"label":"빠듯하게 도착한다","pole":"P"}}
+]
