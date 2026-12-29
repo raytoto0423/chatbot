@@ -2,9 +2,5 @@ services:
   - type: web
     name: personality-bot
     runtime: docker
-    plan: starter
+    plan: free
     healthCheckPath: /
-    disk:
-      name: data
-      mountPath: /data
-      sizeGB: 1
