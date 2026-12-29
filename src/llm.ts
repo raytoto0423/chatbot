@@ -6,11 +6,12 @@ export function anthropicLlm(apiKey: string, model: string): Llm {
     const res = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({ model, max_tokens: maxTokens, system, messages: messages.map((m) => ({ role: m.role, content: m.text })) }),
+      body: JSON.stringify({ model, max_tokens: maxTokens, thinking: { type: "disabled" }, system, messages: messages.map((m) => ({ role: m.role, content: m.text })) }),
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) throw new Error(`llm ${res.status}`);
     const j: any = await res.json();
-    return String(j?.content?.[0]?.text ?? "").trim();
+    const block = Array.isArray(j?.content) ? j.content.find((b: any) => b?.type === "text") : undefined;
+    return String(block?.text ?? "").trim();
   };
 }
