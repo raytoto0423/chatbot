@@ -1,14 +1,26 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { anthropicLlm } from "../src/llm.ts";
+import { geminiLlm, QuotaError } from "../src/llm.ts";
 
-test("생각 기능을 끄고, 첫 블록이 텍스트가 아니어도 답변을 읽는다", async (t) => {
+const opts = { maxTokens: 10, timeoutMs: 1000 };
+test("Gemini 요청 형식과 답변 읽기", async (t) => {
   let sent: any;
   t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
     sent = JSON.parse(String(init.body));
-    return new Response(JSON.stringify({ content: [{ type: "thinking", thinking: "" }, { type: "text", text: " 안녕하세요 " }] }));
+    return new Response(JSON.stringify({ steps: [{ type: "thought" }, { type: "model_output", content: [{ type: "text", text: " 안녕하세요 " }] }] }));
   });
-  const out = await anthropicLlm("test", "m")("s", [{ role: "user", text: "안녕" }], { maxTokens: 10, timeoutMs: 1000 });
-  assert.equal(out, "안녕하세요");
-  assert.deepEqual(sent.thinking, { type: "disabled" });
+  const llm = geminiLlm("test", "m");
+  assert.equal(await llm("s", [{ role: "user", text: "안녕" }], opts), "안녕하세요");
+  assert.equal(sent.store, false);
+  assert.equal(sent.input, "안녕");
+  await llm("s", [{ role: "user", text: "하나" }, { role: "assistant", text: "둘" }, { role: "user", text: "셋" }], opts);
+  assert.match(sent.input, /상대: 하나\n나: 둘\n상대: 셋/);
+});
+test("429는 하루 한도와 잠깐 몰림을 구분", async (t) => {
+  let code = "quota_exceeded";
+  t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ error: { code, message: "" } }), { status: 429 }));
+  const call = () => geminiLlm("test", "m")("s", [{ role: "user", text: "안녕" }], opts);
+  await assert.rejects(call, (e: unknown) => e instanceof QuotaError && e.daily);
+  code = "rate_limit_exceeded";
+  await assert.rejects(call, (e: unknown) => e instanceof QuotaError && !e.daily);
 });

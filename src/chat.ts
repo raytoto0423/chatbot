@@ -1,12 +1,13 @@
 import type { BotReply, ChatMsg, ChatStore, Profile } from "./types.ts";
-import type { Llm } from "./llm.ts";
+import { QuotaError, type Llm } from "./llm.ts";
 import { reply } from "./bot.ts";
 export const MIN_FOR_ANALYSIS = 10;
 const EXTRACT_EVERY = 3;
 const CHAT_SYSTEM = "너는 카카오톡에서 친구처럼 편하게 수다 떠는 한국어 대화 상대야. 존댓말을 쓰되 따뜻하고 자연스럽게, 1~3문장(150자 이내)으로 답하고, 가끔 가볍게 되물어서 상대가 자기 이야기를 더 하게 만들어. 성격 분석이나 검사 얘기는 먼저 꺼내지 마. 진단·평가하는 말투는 쓰지 마.";
 const EXTRACT_SYSTEM = "다음은 한 사용자의 카톡 대화와 기존 프로필이야. 사용자의 말에서만 근거를 찾아 프로필을 갱신해 JSON 한 개만 출력해(설명·코드블록 금지). 형식: {\"summary\":\"2문장 이내 요약\",\"traits\":[\"성향 최대 5개\"],\"interests\":[\"관심사 최대 6개\"],\"tone\":\"말투 특징\",\"emotions\":\"감정 표현 방식\",\"decisions\":\"결정·판단 방식\"}. 근거가 약하면 단정하지 말고 빈 문자열이나 빈 배열로 둬.";
-const NOTICE = "안녕하세요! 평소처럼 편하게 이야기 나누면, 대화에서 말투·관심사·성향을 파악해 나중에 성격을 분석해 드려요.\n\n[안내]\n- 우리 대화 내용이 서버에 저장돼요.\n- '내 성격 알려줘': 분석 보기\n- '내 데이터 지워줘': 대화·분석 전부 삭제\n\n동의하시면 '동의합니다'를 눌러 주세요.";
-const AGREE = ["동의합니다", "동의", "동의해요"];
+const CONSENT = "18세 이상이고 동의해요";
+const NOTICE = "안녕하세요! 평소처럼 편하게 이야기 나누면, 대화에서 말투·관심사·성향을 파악해 나중에 성격을 분석해 드려요.\n\n[시작 전에 꼭 읽어 주세요]\n- 만 18세 이상만 쓸 수 있어요.\n- 답변은 Google의 AI(Gemini)가 만들어요. 보내신 말은 Google로 전달되고, Google 제품 개선에 쓰이거나 Google 쪽 사람이 읽을 수 있어요.\n- 이름, 연락처, 건강, 비밀 같은 개인적이거나 민감한 내용은 보내지 마세요.\n- 대화는 이 챗봇 서버에도 저장돼요. '내 데이터 지워줘'라고 하면 챗봇 서버에서 지워져요. 이미 Google로 전달된 내용은 여기서 지울 수 없어요.\n\n괜찮으시면 '" + CONSENT + "'를 눌러 주세요.";
+const AGREE = [CONSENT, "만 " + CONSENT];
 const ANALYZE = ["내 성격 알려줘", "성격 알려줘", "내 성격", "분석"];
 const WIPE = ["내 데이터 지워줘", "데이터 삭제", "삭제"];
 const BTN = ["내 성격 알려줘", "내 데이터 지워줘"];
@@ -67,14 +68,14 @@ export function createChatHandler(store: ChatStore, llm: Llm | undefined, opts: 
     let p = await store.getProfile(userId);
     if (WIPE.includes(text)) {
       await store.wipe(userId);
-      return reply("대화 기록과 분석을 모두 삭제했어요. 다시 이야기하고 싶으면 아무 말이나 보내 주세요.", []);
+      return reply("챗봇 서버에 있던 대화 기록과 분석을 모두 삭제했어요. 다시 이야기하고 싶으면 아무 말이나 보내 주세요.", []);
     }
     if (!p?.consent) {
       if (AGREE.includes(text)) {
         await store.saveProfile({ userId, consent: true, userMsgCount: 0, data: {} });
         return reply("고마워요! 이제 편하게 이야기해요. 오늘 하루는 어땠어요?", []);
       }
-      return reply(NOTICE, ["동의합니다"]);
+      return reply(NOTICE, [CONSENT]);
     }
     if (ANALYZE.includes(text)) return renderAnalysis(p);
     if (!llm) return reply("지금은 대화 기능을 준비 중이에요. 잠시 후 다시 이야기해요.", []);
@@ -87,7 +88,8 @@ export function createChatHandler(store: ChatStore, llm: Llm | undefined, opts: 
     try {
       answer = (await llm(CHAT_SYSTEM, history, { maxTokens: 300, timeoutMs: llmTimeout })).slice(0, 600);
       if (!answer) throw new Error("empty");
-    } catch {
+    } catch (e) {
+      if (e instanceof QuotaError) return reply(e.daily ? "오늘은 제가 답할 수 있는 횟수를 다 썼어요. 내일 다시 이야기해요!" : "지금 이야기하는 분이 많아서 잠깐 숨을 고르고 있어요. 1분쯤 뒤에 다시 보내 주세요.", BTN.slice(0, 1));
       return reply("앗, 잠깐 생각이 길어졌어요. 방금 얘기 한 번만 다시 보내 주실래요?", []);
     }
     await store.addMessage(userId, "assistant", answer);
